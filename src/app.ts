@@ -36,6 +36,8 @@ export function createApp({ sendCode = sendSignInCode }: { sendCode?: SendCode }
   app.use('/v1/auth/*', async (c, next) => {
     let ip = 'local';
     try { ip = getConnInfo(c).remote.address ?? ip; } catch { /* no socket in tests */ }
+    // behind a hosting proxy every request has the proxy's address, so read the forwarded one
+    if (process.env.TRUST_PROXY === 'on') ip = c.req.header('x-forwarded-for')?.split(',')[0].trim() || ip;
     const now = Date.now();
     let h = hits.get(ip);
     if (!h || h.reset < now) hits.set(ip, (h = { n: 0, reset: now + 10 * 60_000 }));

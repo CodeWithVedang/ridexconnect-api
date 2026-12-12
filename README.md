@@ -15,18 +15,29 @@ Sign-in codes are printed in this terminal until an email provider is added.
 After changing `src/db/schema.ts`, run `npm run db:generate` and `npm run db:migrate`.
 
 ## Endpoints
-| Method | Path | Purpose |
+All under `/v1`: `auth`, `me`, `rides`, `communities`, `notifications`, `reports`, `users`, `media`, `admin`. See `src/routes`.
+
+Request rules in `src/contracts.ts` are partly copied in `ridexconnect-web`. Change both together.
+
+Make yourself a moderator after signing in once: `npm run make-admin -- you@example.com`
+
+## Going live for free
+Free tiers and their terms change, so check each before relying on it.
+
+| Part | Option | Catch |
 |---|---|---|
-| POST | `/v1/auth/request-code` | Send a sign-in code (new and existing users) |
-| POST | `/v1/auth/verify` | Check the code and start a session |
-| POST | `/v1/auth/logout` | End the session |
-| GET | `/v1/me` | Current user and profile |
-| PUT | `/v1/me/profile` | Create or update the profile |
+| App (static) | Cloudflare Pages | Vercel's free plan is for non-commercial use only, which matters for a startup |
+| API (Node) | Render free web service | Sleeps when idle, so the first request is slow |
+| Database | TiDB Cloud Starter or Aiven free MySQL | Small storage limits. Test the migrations on it first |
+| Email | Brevo (no domain needed) or Resend (needs a domain) | Daily sending limits |
+| Maps | OpenFreeMap, built in | No uptime guarantee |
+| Road routes | openrouteservice key | Daily limit. Without a key, distance is a straight line |
 
-Request rules in `src/contracts.ts` are copied in `ridexconnect-web`. Change both together.
+Required settings: `DATABASE_URL`, `APP_SECRET`, `ALLOWED_ORIGINS` (the app's address), `NODE_ENV=production`, `TRUST_PROXY=on`, `MAIL_FROM` and one email key. Run `npm run db:migrate` once, then `npm start`.
 
-## Before production
-- Add an email provider (the API refuses to send codes in production without one).
-- Use a hosted MySQL and a database user that is not `root`.
-- The per-address rate limit is in memory: replace it with a shared store on serverless hosting.
-- Add the Vercel entry point and set `ALLOWED_ORIGINS` to the app's address.
+The session cookie needs the app and API to look like one site. Without a custom domain, make the app's host forward `/v1/*` to the API and leave `VITE_API_URL` empty.
+
+## Limits to know
+- Live location is held in one server's memory: run a single instance, and test on real phones before turning it on.
+- The per-address rate limit is also per instance.
+- Images are stored in the database (1 MB each). Move them to object storage as usage grows.
