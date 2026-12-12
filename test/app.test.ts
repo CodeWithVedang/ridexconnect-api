@@ -125,20 +125,17 @@ describe('rides', () => {
     expect(await count('available=1')).toBe(2);
   });
 
-  it('keeps live location off unless it is switched on', async () => {
+  it('shares live positions only while the ride is on the road, and only with its riders', async () => {
     const org = await rider('org');
-    const id = await publishedRide(org.cookie, { locationSharingEnabled: true });
+    const id = await publishedRide(org.cookie);
+    expect((await call(org.cookie, 'PUT', `/rides/${id}/live`, { lat: 1, lng: 2 })).status).toBe(409);
     await call(org.cookie, 'POST', `/rides/${id}/start`);
-    delete process.env.LIVE_LOCATION;
-    expect((await call(org.cookie, 'PUT', `/rides/${id}/live`, { lat: 1, lng: 2 })).status).toBe(404);
-    process.env.LIVE_LOCATION = 'on';
     const stranger = await rider('spy');
     expect((await call(org.cookie, 'PUT', `/rides/${id}/live`, { lat: 1, lng: 2 })).status).toBe(200);
     expect((await call(stranger.cookie, 'GET', `/rides/${id}/live`)).status).toBe(403);
     expect((await call(org.cookie, 'GET', `/rides/${id}/live`)).data).toHaveLength(1);
     await call(org.cookie, 'DELETE', `/rides/${id}/live`);
     expect((await call(org.cookie, 'GET', `/rides/${id}/live`)).data).toHaveLength(0);
-    delete process.env.LIVE_LOCATION;
   });
 });
 

@@ -16,8 +16,6 @@ services:
         value: production
       - key: TRUST_PROXY
         value: "on"
-      - key: LIVE_LOCATION
-        value: "off"
       - key: APP_SECRET
         generateValue: true
       - key: DATABASE_URL

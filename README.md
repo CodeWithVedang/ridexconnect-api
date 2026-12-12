@@ -38,6 +38,6 @@ Required settings: `DATABASE_URL`, `APP_SECRET`, `ALLOWED_ORIGINS` (the app's ad
 The session cookie needs the app and API to look like one site. Without a custom domain, make the app's host forward `/v1/*` to the API and leave `VITE_API_URL` empty.
 
 ## Limits to know
-- Live location is held in one server's memory: run a single instance, and test on real phones before turning it on.
+- Live location is held in one server's memory: run a single instance, and test on real phones.
 - The per-address rate limit is also per instance.
 - Images go to Cloudinary when the three `CLOUDINARY_*` settings are set, otherwise into the database (1 MB each).

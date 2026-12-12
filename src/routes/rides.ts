@@ -56,7 +56,7 @@ async function detail(ride: Ride, v: Viewer) {
     routeDistanceM: ride.routeDistanceM, estimatedDurationS: ride.estimatedDurationS,
     communityId: ride.communityId, organiserUsername: p?.username ?? null, organiserId: ride.organiserUserId,
     locationSharingEnabled: ride.locationSharingEnabled,
-    liveAvailable: process.env.LIVE_LOCATION === 'on' && ride.locationSharingEnabled && ride.status === 'in_progress' && onRide,
+    liveAvailable: ride.status === 'in_progress' && onRide,
     isOrganiser: organiser, membership: mine?.status ?? null, exact,
   };
 }
@@ -95,12 +95,23 @@ const live = new Map<string, Map<string, { lat: number; lng: number; accuracy?: 
 const LIVE_TTL = 10 * 60_000;
 export const clearLive = (rideId: string, userId?: string) => void (userId ? live.get(rideId)?.delete(userId) : live.delete(rideId));
 
+async function riderPositions(rideId: string, viewerId: string) {
+  const positions = live.get(rideId) ?? new Map();
+  for (const [u, p] of positions) if (Date.now() - p.at > LIVE_TTL) positions.delete(u);
+  const ids = [...positions.keys()];
+  const names = new Map(ids.length ? (await db.select().from(userProfiles).where(inArray(userProfiles.userId, ids))).map((p) => [p.userId, p.displayName]) : []);
+  return ids.map((u) => {
+    const p = positions.get(u)!;
+    return { userId: u, name: names.get(u) ?? 'Rider', lat: p.lat, lng: p.lng, accuracy: p.accuracy, ageSeconds: Math.round((Date.now() - p.at) / 1000), me: u === viewerId };
+  });
+}
+
 async function liveRide(rideId: string, v: Viewer) {
-  if (process.env.LIVE_LOCATION !== 'on') throw new ApiError(404, 'not_found', 'Live location is not enabled');
   const ride = await loadRide(rideId, v);
   const mine = await membership(ride.id, v.userId);
   if (ride.organiserUserId !== v.userId && mine?.status !== 'accepted') throw new ApiError(403, 'forbidden', 'Only riders on this ride can see locations');
-  if (ride.status !== 'in_progress' || !ride.locationSharingEnabled) throw new ApiError(409, 'not_live', 'Location sharing is not active for this ride');
+  // positions exist only while the ride is on the road
+  if (ride.status !== 'in_progress') throw new ApiError(409, 'not_live', 'This ride is not on the road');
   return ride;
 }
 
@@ -311,7 +322,7 @@ export const rideRoutes = new Hono<Auth>()
     return c.json({ ok: true }, 201);
   })
 
-  // ---- live location pilot: off unless LIVE_LOCATION=on ----
+  // ---- live location: riders on an active ride only ----
   .put('/:id/live', requireUser, async (c) => {
     const ride = await liveRide(uuidParam(c), viewer(c));
     const point = await body(c, locationInput);
@@ -319,7 +330,8 @@ export const rideRoutes = new Hono<Auth>()
     if (!positions.has(c.get('userId'))) await track('location_sharing_started', c.get('userId'), ride.id);
     positions.set(c.get('userId'), { ...point, at: Date.now() });
     live.set(ride.id, positions);
-    return c.json({ ok: true });
+    // one request both reports this rider and returns everyone, so maps update together
+    return c.json(await riderPositions(ride.id, c.get('userId')));
   })
   .delete('/:id/live', requireUser, async (c) => {
     const rideId = uuidParam(c);
@@ -328,14 +340,7 @@ export const rideRoutes = new Hono<Auth>()
   })
   .get('/:id/live', requireUser, async (c) => {
     const ride = await liveRide(uuidParam(c), viewer(c));
-    const positions = live.get(ride.id) ?? new Map();
-    for (const [u, p] of positions) if (Date.now() - p.at > LIVE_TTL) positions.delete(u);
-    const ids = [...positions.keys()];
-    const names = new Map(ids.length ? (await db.select().from(userProfiles).where(inArray(userProfiles.userId, ids))).map((p) => [p.userId, p.displayName]) : []);
-    return c.json(ids.map((u) => {
-      const p = positions.get(u)!;
-      return { userId: u, name: names.get(u) ?? 'Rider', lat: p.lat, lng: p.lng, accuracy: p.accuracy, ageSeconds: Math.round((Date.now() - p.at) / 1000), me: u === c.get('userId') };
-    }));
+    return c.json(await riderPositions(ride.id, c.get('userId')));
   });
 
 async function transition(c: any, from: Ride['status'][], to: 'published' | 'in_progress' | 'completed', event: string) {
