@@ -125,6 +125,20 @@ describe('rides', () => {
     expect(await count('available=1')).toBe(2);
   });
 
+  it('passes alerts between the riders of a ride on the road', async () => {
+    const org = await rider('org'), stranger = await rider('spy');
+    const id = await publishedRide(org.cookie);
+    expect((await call(org.cookie, 'POST', `/rides/${id}/alerts`, { kind: 'fuel' })).status).toBe(409);
+    await call(org.cookie, 'POST', `/rides/${id}/start`);
+    expect((await call(stranger.cookie, 'POST', `/rides/${id}/alerts`, { kind: 'emergency' })).status).toBe(403);
+    expect((await call(org.cookie, 'POST', `/rides/${id}/alerts`, { kind: 'party' })).status).toBe(400);
+    await call(org.cookie, 'POST', `/rides/${id}/alerts`, { kind: 'fuel' });
+    const sent = await call(org.cookie, 'POST', `/rides/${id}/alerts`, { kind: 'emergency', lat: 1, lng: 2 });
+    expect(sent.data).toMatchObject([{ kind: 'emergency', lat: 1, lng: 2, me: true }]);
+    await call(org.cookie, 'DELETE', `/rides/${id}/alerts`);
+    expect((await call(org.cookie, 'GET', `/rides/${id}/alerts`)).data).toHaveLength(0);
+  });
+
   it('shares live positions only while the ride is on the road, and only with its riders', async () => {
     const org = await rider('org');
     const id = await publishedRide(org.cookie);

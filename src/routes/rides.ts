@@ -1,6 +1,6 @@
 import { and, asc, count, desc, eq, gt, gte, inArray, isNull, like, lt, or, sql, type SQL } from 'drizzle-orm';
 import { Hono } from 'hono';
-import { announcementInput, locationInput, rideInput, usernameInput } from '../contracts';
+import { announcementInput, locationInput, rideInput, usernameInput, alertInput } from '../contracts';
 import { db } from '../db/client';
 import { communities, communityMembers, mediaAssets, rideAnnouncements, rideInvitations, rideMembers, rides, userProfiles } from '../db/schema';
 import { canViewRide, communityRole, loadRide, membership, ON_RIDE, organisedRide, userByUsername, type Ride, type Viewer } from '../lib/access';
@@ -107,7 +107,28 @@ const isFull = (ride: Ride, accepted: number) => ride.capacity != null && accept
 // live positions are held in memory only and never stored
 const live = new Map<string, Map<string, { lat: number; lng: number; accuracy?: number; at: number }>>();
 const LIVE_TTL = 10 * 60_000;
-export const clearLive = (rideId: string, userId?: string) => void (userId ? live.get(rideId)?.delete(userId) : live.delete(rideId));
+
+// quick alerts between riders (fuel, wait, emergency): one per rider, also in memory only
+const alerts = new Map<string, Map<string, { id: string; kind: string; lat?: number; lng?: number; at: number }>>();
+const ALERT_TTL = 10 * 60_000, EMERGENCY_TTL = 60 * 60_000;
+
+export const clearLive = (rideId: string, userId?: string) => {
+  for (const map of [live, alerts] as Map<string, Map<string, unknown>>[]) {
+    if (userId) map.get(rideId)?.delete(userId);
+    else map.delete(rideId);
+  }
+};
+
+async function rideAlerts(rideId: string, viewerId: string) {
+  const sent = alerts.get(rideId) ?? new Map();
+  for (const [u, a] of sent) if (Date.now() - a.at > (a.kind === 'emergency' ? EMERGENCY_TTL : ALERT_TTL)) sent.delete(u);
+  const ids = [...sent.keys()];
+  const names = new Map(ids.length ? (await db.select().from(userProfiles).where(inArray(userProfiles.userId, ids))).map((p) => [p.userId, p.displayName]) : []);
+  return ids.map((u) => {
+    const { at, ...a } = sent.get(u)!;
+    return { ...a, name: names.get(u) ?? 'Rider', ageSeconds: Math.round((Date.now() - at) / 1000), me: u === viewerId };
+  });
+}
 
 async function riderPositions(rideId: string, viewerId: string) {
   const positions = live.get(rideId) ?? new Map();
@@ -334,6 +355,30 @@ export const rideRoutes = new Hono<Auth>()
     await notify(await riderIds(ride.id, 'accepted'), 'announcement_published', 'ride', ride.id, ride.title);
     await track('announcement_published', c.get('userId'), ride.id);
     return c.json({ ok: true }, 201);
+  })
+
+  // ---- rider alerts: same access rule as live location ----
+  .post('/:id/alerts', requireUser, async (c) => {
+    const ride = await liveRide(uuidParam(c), viewer(c));
+    const alert = await body(c, alertInput);
+    const userId = c.get('userId');
+    const sent = alerts.get(ride.id) ?? new Map();
+    // an emergency also goes to notifications, once, for riders who do not have ride mode open
+    if (alert.kind === 'emergency' && sent.get(userId)?.kind !== 'emergency') {
+      const everyone = [ride.organiserUserId, ...(await riderIds(ride.id, 'accepted'))].filter((id) => id !== userId);
+      await notify(everyone, 'ride_emergency', 'ride', ride.id, ride.title);
+    }
+    sent.set(userId, { id: crypto.randomUUID(), ...alert, at: Date.now() });
+    alerts.set(ride.id, sent);
+    return c.json(await rideAlerts(ride.id, userId), 201);
+  })
+  .get('/:id/alerts', requireUser, async (c) => {
+    const ride = await liveRide(uuidParam(c), viewer(c));
+    return c.json(await rideAlerts(ride.id, c.get('userId')));
+  })
+  .delete('/:id/alerts', requireUser, async (c) => {
+    alerts.get(uuidParam(c))?.delete(c.get('userId'));
+    return c.json({ ok: true });
   })
 
   // ---- live location: riders on an active ride only ----

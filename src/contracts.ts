@@ -53,6 +53,13 @@ export const communityInput = z.object({
   coverAssetId: id.nullable().optional(),
 });
 
+export const alertKinds = ['emergency', 'fuel', 'wait', 'break', 'breakdown'] as const;
+export const alertInput = z.object({
+  kind: z.enum(alertKinds),
+  lat: z.number().min(-90).max(90).optional(),
+  lng: z.number().min(-180).max(180).optional(),
+});
+
 export const announcementInput = z.object({
   body: z.string().trim().min(2).max(2000),
   linkUrl: z.string().url().max(500).regex(/^https?:\/\//, 'Use an http or https link').optional(),
