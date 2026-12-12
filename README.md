@@ -28,7 +28,7 @@ Free tiers and their terms change, so check each before relying on it.
 |---|---|---|
 | App (static) | Cloudflare Pages | Vercel's free plan is for non-commercial use only, which matters for a startup |
 | API (Node) | Render free web service | Sleeps when idle, so the first request is slow |
-| Database | TiDB Cloud Starter or Aiven free MySQL | Small storage limits. Test the migrations on it first |
+| Database | TiDB Cloud Starter, spending limit 0 | Monthly quota. MySQL-compatible, so run the tests on it first |
 | Email | Brevo (no domain needed) or Resend (needs a domain) | Daily sending limits |
 | Maps | OpenFreeMap, built in | No uptime guarantee |
 | Road routes | openrouteservice key | Daily limit. Without a key, distance is a straight line |

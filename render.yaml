@@ -22,8 +22,6 @@ services:
         generateValue: true
       - key: DATABASE_URL
         sync: false
-      - key: DATABASE_CA
-        sync: false
       - key: ALLOWED_ORIGINS
         sync: false
       - key: MAIL_FROM
