@@ -20,6 +20,7 @@ export async function route(from: [number, number], to: [number, number], type: 
         signal: AbortSignal.timeout(6000),
       });
       const found = res.ok ? ((await res.json()) as any).routes?.[0] : null;
+      if (!found) console.warn(`Routing failed: OpenStreetMap server answered ${res.status}`);
       return found ? { routeGeometry: found.geometry, routeDistanceM: Math.round(found.distance), estimatedDurationS: Math.round(found.duration) } : straight();
     }
     const profile = type === 'bicycle' ? 'cycling-regular' : 'driving-car';
@@ -33,7 +34,8 @@ export async function route(from: [number, number], to: [number, number], type: 
     const data = (await res.json()) as any;
     const f = data.features[0];
     return { routeGeometry: f.geometry, routeDistanceM: Math.round(f.properties.summary.distance), estimatedDurationS: Math.round(f.properties.summary.duration) };
-  } catch {
+  } catch (e) {
+    console.warn('Routing failed:', (e as Error).message);
     return straight();
   }
 }

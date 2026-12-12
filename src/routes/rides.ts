@@ -36,12 +36,26 @@ export async function cards(list: Ride[]) {
   });
 }
 
+// a ride saved while the routing service was unreachable gets its road route when it is next opened
+const routeTried = new Map<string, number>();
+async function fillRoute(ride: Ride) {
+  const { meetingPointLat: a, meetingPointLng: b, destinationLat: c, destinationLng: d } = ride;
+  if (ride.routeGeometry || a == null || b == null || c == null || d == null) return;
+  if (Date.now() - (routeTried.get(ride.id) ?? 0) < 60_000) return;
+  routeTried.set(ride.id, Date.now());
+  const path = await route([b, a], [d, c], ride.rideType);
+  if (!path.routeGeometry) return;
+  await db.update(rides).set(path).where(eq(rides.id, ride.id));
+  Object.assign(ride, path);
+}
+
 async function detail(ride: Ride, v: Viewer) {
   const [card] = await cards([ride]);
   const mine = await membership(ride.id, v.userId);
   const organiser = v.userId === ride.organiserUserId;
   const onRide = organiser || (!!mine && ON_RIDE.includes(mine.status));
   const [p] = await db.select({ username: userProfiles.username }).from(userProfiles).where(eq(userProfiles.userId, ride.organiserUserId));
+  if (onRide) await fillRoute(ride);
   // exact meeting point and destination are for the organiser and accepted riders only
   const exact = onRide
     ? {
