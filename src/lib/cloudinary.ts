@@ -2,7 +2,9 @@ import { createHash } from 'node:crypto';
 
 /** Photo storage on Cloudinary. Used when all three settings are present; otherwise photos stay in the database. */
 function settings() {
-  const { CLOUDINARY_CLOUD_NAME: cloud, CLOUDINARY_API_KEY: key, CLOUDINARY_API_SECRET: secret } = process.env;
+  // values pasted into a hosting dashboard often carry spaces or quotes
+  const read = (name: string) => process.env[name]?.trim().replace(/^["']|["']$/g, '');
+  const [cloud, key, secret] = [read('CLOUDINARY_CLOUD_NAME'), read('CLOUDINARY_API_KEY'), read('CLOUDINARY_API_SECRET')];
   return cloud && key && secret ? { cloud, key, secret } : null;
 }
 
@@ -21,7 +23,11 @@ async function signedPost(action: 'upload' | 'destroy', params: Record<string, s
   form.set('signature', createHash('sha1').update(toSign + s.secret).digest('hex'));
   if (file) form.set('file', file);
   const res = await fetch(`https://api.cloudinary.com/v1_1/${s.cloud}/image/${action}`, { method: 'POST', body: form });
-  if (!res.ok) throw new Error(`Image host returned ${res.status}`);
+  if (!res.ok) {
+    // Cloudinary's reason ("Invalid Signature", "cloud_name mismatch") goes to the server log only
+    const reason = ((await res.json().catch(() => null)) as { error?: { message?: string } } | null)?.error?.message;
+    throw new Error(`Image host returned ${res.status}: ${reason ?? res.headers.get('x-cld-error') ?? 'no reason given'}`);
+  }
 }
 
 export const uploadImage = (id: string, data: Buffer, mimeType: string) =>
