@@ -1,0 +1,32 @@
+# Render Blueprint: New > Blueprint, pick this repo, then fill in the values marked sync: false.
+services:
+  - type: web
+    name: ridexconnect-api
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm ci
+    # applies any new migrations, then starts
+    startCommand: npm run db:migrate && npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: 24
+      - key: NODE_ENV
+        value: production
+      - key: TRUST_PROXY
+        value: "on"
+      - key: LIVE_LOCATION
+        value: "off"
+      - key: APP_SECRET
+        generateValue: true
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_CA
+        sync: false
+      - key: ALLOWED_ORIGINS
+        sync: false
+      - key: MAIL_FROM
+        sync: false
+      - key: BREVO_API_KEY
+        sync: false
