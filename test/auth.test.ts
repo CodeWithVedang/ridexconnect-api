@@ -2,7 +2,8 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app';
 import { db, pool } from '../src/db/client';
-import { authOtps, sessions, userProfiles, users } from '../src/db/schema';
+import { authOtps } from '../src/db/schema';
+import { wipe } from './wipe';
 
 const codes = new Map<string, string>();
 let app = createApp({ sendCode: async (e, c) => void codes.set(e, c) });
@@ -19,9 +20,7 @@ const profile = { displayName: 'Asha', username: 'asha_r', homeCity: 'Ratnagiri'
 const wrong = (code: string) => (code === '000000' ? '000001' : '000000');
 
 beforeEach(async () => {
-  // only ever wipe the test database
-  if (!process.env.DATABASE_URL!.endsWith('_test')) throw new Error('refusing to wipe a non-test database');
-  for (const t of [sessions, authOtps, userProfiles, users]) await db.delete(t);
+  await wipe();
   codes.clear();
   app = createApp({ sendCode: async (e, c) => void codes.set(e, c) });
 });

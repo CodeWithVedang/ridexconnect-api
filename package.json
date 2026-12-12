@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "db:create": "tsx scripts/create-db.ts",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "tsx scripts/migrate.ts"
+    "db:migrate": "tsx scripts/migrate.ts",
+    "make-admin": "tsx scripts/make-admin.ts"
   },
   "keywords": [],
   "author": "",
