@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm';
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app';
 import { db, pool } from '../src/db/client';
 import * as s from '../src/db/schema';
@@ -195,6 +195,29 @@ describe('safety and privacy', () => {
     expect((await call(a.cookie, 'DELETE', '/me')).status).toBe(200);
     expect((await call(a.cookie, 'GET', '/me')).status).toBe(401);
     expect((await db.select().from(s.users).where(eq(s.users.id, a.id)))[0].email).not.toContain('asha');
+  });
+
+  it('stores photos on Cloudinary when configured, and deletes them with the account', async () => {
+    const a = await rider('asha');
+    const calls: string[] = [];
+    vi.stubEnv('CLOUDINARY_CLOUD_NAME', 'demo');
+    vi.stubEnv('CLOUDINARY_API_KEY', 'test-key');
+    vi.stubEnv('CLOUDINARY_API_SECRET', 'test-secret');
+    vi.stubGlobal('fetch', async (url: string) => { calls.push(url); return new Response('{}'); });
+    try {
+      const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0]);
+      const res = await server.request('/v1/media', { method: 'POST', headers: { origin: 'http://localhost:5173', cookie: a.cookie, 'content-type': 'image/png' }, body: png });
+      expect(res.status).toBe(201);
+      const { id } = (await res.json()) as { id: string };
+      const shown = await server.request(`/v1/media/${id}`);
+      expect(shown.status).toBe(302);
+      expect(shown.headers.get('location')).toBe(`https://res.cloudinary.com/demo/image/upload/ridexconnect/${id}`);
+      expect((await call(a.cookie, 'DELETE', '/me')).status).toBe(200);
+      expect(calls).toEqual(['https://api.cloudinary.com/v1_1/demo/image/upload', 'https://api.cloudinary.com/v1_1/demo/image/destroy']);
+    } finally {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    }
   });
 
   it('accepts only real images', async () => {

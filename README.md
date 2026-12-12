@@ -40,4 +40,4 @@ The session cookie needs the app and API to look like one site. Without a custom
 ## Limits to know
 - Live location is held in one server's memory: run a single instance, and test on real phones before turning it on.
 - The per-address rate limit is also per instance.
-- Images are stored in the database (1 MB each). Move them to object storage as usage grows.
+- Images go to Cloudinary when the three `CLOUDINARY_*` settings are set, otherwise into the database (1 MB each).

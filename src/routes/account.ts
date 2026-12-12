@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { profileInput, reportInput } from '../contracts';
 import { db } from '../db/client';
 import { communities, communityMembers, mediaAssets, notifications, reports, rideAnnouncements, rideMembers, rides, sessions, userProfiles, users } from '../db/schema';
+import { cloudinaryOn, deleteImage } from '../lib/cloudinary';
 import { canViewRide, communityRole, loadRide } from '../lib/access';
 import { ApiError, body, isDuplicate, optionalUser, page, requireUser, SESSION_COOKIE, uuidParam, type Auth } from '../lib/http';
 import { track } from '../lib/notify';
@@ -78,6 +79,11 @@ export const meRoutes = new Hono<Auth>()
     for (const club of owned) await db.update(communities).set({ status: 'deleted' }).where(eq(communities.id, club.id));
     const upcoming = await db.select().from(rides).where(and(eq(rides.organiserUserId, userId), inArray(rides.status, ['draft', 'published', 'in_progress'])));
     for (const ride of upcoming) await cancelRide(ride);
+    // remove hosted photos first: if that fails, the account stays and the rider can try again
+    if (cloudinaryOn()) {
+      const photos = await db.select({ id: mediaAssets.id, data: mediaAssets.data }).from(mediaAssets).where(and(eq(mediaAssets.ownerUserId, userId), isNull(mediaAssets.deletedAt)));
+      for (const photo of photos) if (!photo.data.length) await deleteImage(photo.id);
+    }
     await db.transaction(async (tx) => {
       await tx.delete(userProfiles).where(eq(userProfiles.userId, userId));
       await tx.update(mediaAssets).set({ deletedAt: new Date(), data: Buffer.alloc(0) }).where(eq(mediaAssets.ownerUserId, userId));

@@ -2,6 +2,7 @@ import { and, count, eq, gt, isNull } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { db } from '../db/client';
 import { mediaAssets } from '../db/schema';
+import { cloudinaryOn, cloudinaryUrl, uploadImage } from '../lib/cloudinary';
 import { ApiError, requireUser, uuidParam, type Auth } from '../lib/http';
 
 export const MAX_IMAGE = 1024 * 1024;
@@ -14,7 +15,7 @@ function sniff(b: Buffer) {
   return null;
 }
 
-// Images live in MySQL: no paid storage needed. Move to object storage if they outgrow it.
+// An empty data column means the image is on Cloudinary.
 export const mediaRoutes = new Hono<Auth>()
   .post('/', requireUser, async (c) => {
     const data = Buffer.from(await c.req.arrayBuffer());
@@ -24,13 +25,16 @@ export const mediaRoutes = new Hono<Auth>()
     const [today] = await db.select({ n: count() }).from(mediaAssets).where(and(eq(mediaAssets.ownerUserId, c.get('userId')), gt(mediaAssets.createdAt, new Date(Date.now() - 86_400_000))));
     if (today.n >= 20) throw new ApiError(429, 'too_many_requests', 'Upload limit reached for today');
     const id = crypto.randomUUID();
-    await db.insert(mediaAssets).values({ id, ownerUserId: c.get('userId'), data, mimeType, sizeBytes: data.length });
+    const remote = cloudinaryOn();
+    if (remote) await uploadImage(id, data, mimeType);
+    await db.insert(mediaAssets).values({ id, ownerUserId: c.get('userId'), data: remote ? Buffer.alloc(0) : data, mimeType, sizeBytes: data.length });
     return c.json({ id }, 201);
   })
   // ids are random and unguessable
   .get('/:id', async (c) => {
     const [a] = await db.select().from(mediaAssets).where(and(eq(mediaAssets.id, uuidParam(c)), isNull(mediaAssets.deletedAt)));
     if (!a) throw new ApiError(404, 'not_found', 'Image not found');
+    if (!a.data.length && cloudinaryOn()) return c.redirect(cloudinaryUrl(a.id), 302);
     c.header('content-type', a.mimeType);
     c.header('cache-control', 'private, max-age=86400');
     c.header('cross-origin-resource-policy', 'same-site');
